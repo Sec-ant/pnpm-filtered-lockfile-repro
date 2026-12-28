@@ -1,0 +1,70 @@
+lockfileVersion: '9.0'
+
+settings:
+  autoInstallPeers: true
+  dedupePeers: true
+  excludeLinksFromLockfile: false
+
+overrides:
+  runtime: file:./packages/runtime
+
+importers:
+
+  .: {}
+
+  host-a:
+    dependencies:
+      compiler:
+        specifier: file:../packages/compiler-5
+        version: file:packages/compiler-5
+      plugin:
+        specifier: file:../packages/plugin
+        version: file:packages/plugin(runtime@file:packages/runtime)
+      runtime:
+        specifier: file:../packages/runtime
+        version: file:packages/runtime(compiler@file:packages/compiler-5)
+
+  host-b:
+    dependencies:
+      compiler:
+        specifier: file:../packages/compiler-6
+        version: file:packages/compiler-6
+      plugin:
+        specifier: file:../packages/plugin
+        version: file:packages/plugin(runtime@file:packages/runtime)
+
+packages:
+
+  compiler@file:packages/compiler-5:
+    resolution: {directory: packages/compiler-5, type: directory}
+
+  compiler@file:packages/compiler-6:
+    resolution: {directory: packages/compiler-6, type: directory}
+
+  plugin@file:packages/plugin:
+    resolution: {directory: packages/plugin, type: directory}
+    peerDependencies:
+      runtime: 1.0.0
+
+  runtime@file:packages/runtime:
+    resolution: {directory: packages/runtime, type: directory}
+    peerDependencies:
+      compiler: '*'
+
+snapshots:
+
+  compiler@file:packages/compiler-5: {}
+
+  compiler@file:packages/compiler-6: {}
+
+  plugin@file:packages/plugin(runtime@file:packages/runtime):
+    dependencies:
+      runtime: file:packages/runtime(compiler@file:packages/compiler-5)
+
+  runtime@file:packages/runtime(compiler@file:packages/compiler-5):
+    dependencies:
+      compiler: file:packages/compiler-5
+
+  runtime@file:packages/runtime(compiler@file:packages/compiler-6):
+    dependencies:
+      compiler: file:packages/compiler-6

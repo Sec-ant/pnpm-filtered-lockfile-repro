@@ -1,0 +1,9 @@
+{
+  "name": "host-b",
+  "version": "1.0.0",
+  "private": true,
+  "dependencies": {
+    "compiler": "file:../packages/compiler-6",
+    "plugin": "file:../packages/plugin"
+  }
+}

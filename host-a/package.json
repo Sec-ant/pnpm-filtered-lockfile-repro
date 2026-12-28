@@ -1,0 +1,10 @@
+{
+  "name": "host-a",
+  "version": "1.0.0",
+  "private": true,
+  "dependencies": {
+    "compiler": "file:../packages/compiler-5",
+    "plugin": "file:../packages/plugin",
+    "runtime": "file:../packages/runtime"
+  }
+}

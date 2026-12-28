@@ -1,0 +1,4 @@
+packages: ['host-*']
+dedupePeers: true
+overrides:
+  runtime: file:./packages/runtime
