@@ -70,6 +70,8 @@ If you can change which plugin instances the hosts share, the following change a
 
 ## Proposed fix
 
+The [bug report](https://github.com/pnpm/pnpm/issues/19392) shows the disappearing snapshot. [PR #19396](https://github.com/pnpm/pnpm/pull/19396) tests both filters and the default peer settings.
+
 **Prune unreachable snapshots after the full install has finalized all importer entries.** Start at every project in the shared lockfile, including those outside the filter.
 
 [Filtered installs](https://github.com/pnpm/pnpm/blob/b5cc5461612fcf75c9e6cb286a670fa4fb19f0d8/pnpm/crates/deps-restorer/src/current_lockfile.rs#L152-L175) merge the unselected projects and then walk dependencies from all importers. The [full build](https://github.com/pnpm/pnpm/blob/b5cc5461612fcf75c9e6cb286a670fa4fb19f0d8/pnpm/crates/package-manager/src/install_with_fresh_lockfile/lockfile_build.rs#L316-L362) can keep an extra provider after two plugin instances collapse to one.
@@ -79,11 +81,103 @@ The patch reuses [`prune_unreachable_packages`](https://github.com/pnpm/pnpm/blo
 With the patch, a fresh full install, a filtered install for `host-a` and another full install all produced the same four snapshots. Filtering to `host-b` also left the file unchanged. With deduplication off, all six remained. I also made the compiler 6 variant reachable through a regular, development or optional dependency of host B. All three controls retained that variant and passed a frozen install.
 
 <details>
-<summary>View the candidate patch for pnpm</summary>
+<summary>View the patch and regression tests</summary>
 
-This is a candidate source change for [pnpm/pnpm at `b5cc546161`](https://github.com/pnpm/pnpm/commit/b5cc5461612fcf75c9e6cb286a670fa4fb19f0d8). To inspect it in that checkout, save the diff with a final newline as `03-filtered-lockfile.patch` and run `git apply --check 03-filtered-lockfile.patch`.
+This diff matches [`ffb9c6b0ad`](https://github.com/pnpm/pnpm/commit/ffb9c6b0ad9ed6303819face634f57bf0fe38085) against [`b5cc546161`](https://github.com/pnpm/pnpm/commit/b5cc5461612fcf75c9e6cb286a670fa4fb19f0d8). To check it against that base, save it as `03-filtered-lockfile.patch` with a final newline and run `git apply --check 03-filtered-lockfile.patch`.
 
 ```diff
+diff --git a/.changeset/dedupe-peer-snapshots.md b/.changeset/dedupe-peer-snapshots.md
+new file mode 100644
+index 0000000000..d29becfbb4
+--- /dev/null
++++ b/.changeset/dedupe-peer-snapshots.md
+@@ -0,0 +1,5 @@
++---
++"pnpm": patch
++---
++
++Fixed `pnpm install` adding unused peer snapshots back to the lockfile after a filtered install with `dedupePeers` enabled [#19392](https://github.com/pnpm/pnpm/issues/19392).
+diff --git a/pnpm/crates/cli/tests/suite/install_filters/warm_install.rs b/pnpm/crates/cli/tests/suite/install_filters/warm_install.rs
+index 64f073fd28..c6925f4c80 100644
+--- a/pnpm/crates/cli/tests/suite/install_filters/warm_install.rs
++++ b/pnpm/crates/cli/tests/suite/install_filters/warm_install.rs
+@@ -13,10 +13,76 @@ use super::{
+     reports_up_to_date,
+     set_dependency,
+     set_version,
++    snapshot_entries,
++    write_project_manifest,
+ };
+ use pretty_assertions::assert_eq;
+ use std::fs;
+
++#[test]
++fn full_and_filtered_installs_agree_on_reachable_peer_snapshots() {
++    for (dedupe_peers, runtimes) in [(true, 1), (false, 2)] {
++        let fixture = plugin_with_two_hosts();
++        if dedupe_peers {
++            fixture.append_workspace_yaml("dedupePeers: true\n");
++        }
++        let install = ["install", "--offline", "--lockfile-only", "--no-prefer-frozen-lockfile"];
++        fixture.run(install);
++        let full = fixture.wanted();
++        assert_eq!(snapshot_entries(&full, "compiler").len(), 2);
++        assert_eq!(snapshot_entries(&full, "runtime").len(), runtimes);
++        for host in ["host-a", "host-b"] {
++            fixture.run(
++                install
++                    .into_iter()
++                    .chain(["--filter", host]),
++            );
++            let filtered = fixture.wanted();
++            dbg!(&filtered, &full);
++            assert_eq!(filtered, full);
++            fixture.run(install);
++            let restored = fixture.wanted();
++            dbg!(&restored, &full);
++            assert_eq!(restored, full);
++        }
++    }
++}
++
++fn plugin_with_two_hosts() -> WorkspaceFixture {
++    let fixture = WorkspaceFixture::new();
++    fixture.append_workspace_yaml("overrides:\n  runtime: file:./runtime\n");
++    fixture.write_root_manifest("root", ManifestDeps::default());
++    for (name, peer) in [("plugin", "runtime"), ("runtime", "compiler")] {
++        write_project_manifest(
++            &fixture.workspace.join(name),
++            name,
++            ManifestDeps { peer: &[(peer, "*")], ..Default::default() },
++        );
++    }
++    for (host, major) in [("host-a", 5), ("host-b", 6)] {
++        let compiler = format!("compiler-{major}");
++        let dir = fixture.workspace.join(&compiler);
++        write_project_manifest(&dir, "compiler", ManifestDeps::default());
++        set_version(&dir, &format!("{major}.0.0"));
++        let project = fixture.project(
++            host,
++            host,
++            ManifestDeps {
++                prod: &[
++                    ("plugin", "file:../../plugin"),
++                    ("compiler", &format!("file:../../{compiler}")),
++                ],
++                ..Default::default()
++            },
++        );
++        if host == "host-a" {
++            set_dependency(&project, "dependencies", "runtime", "file:../../runtime");
++        }
++    }
++
++    fixture
++}
++
+ #[test]
+ fn full_recursive_install_keeps_the_unfiltered_up_to_date_path() {
+     let fixture = WorkspaceFixture::new();
 diff --git a/pnpm/crates/package-manager/src/install_with_fresh_lockfile/lockfile_build.rs b/pnpm/crates/package-manager/src/install_with_fresh_lockfile/lockfile_build.rs
 index e2b89dcf02..13d3a3ad07 100644
 --- a/pnpm/crates/package-manager/src/install_with_fresh_lockfile/lockfile_build.rs
