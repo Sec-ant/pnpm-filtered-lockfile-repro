@@ -2,7 +2,7 @@
 
 With `dedupePeers: true`, filtering to one workspace project removes an unreachable snapshot from `pnpm-lock.yaml`. The next full install adds it back. No manifest or dependency version changes.
 
-[Reproduce](#reproduce) · [Workaround](#workaround-on-pnpm-12) · [Proposed fix and patch](#proposed-fix)
+See [how to keep the lockfile stable](#workaround-on-pnpm-12) and [where pnpm could prune the extra snapshot](#proposed-fix).
 
 ## Reproduce
 
